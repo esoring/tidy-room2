@@ -5,6 +5,8 @@ A small, relaxing puzzle game in a cartoon bedroom, written in Python with pygam
 
 ![The untidy bedroom](screenshots/room.png)
 
+**Play it in the browser: <https://esoring.github.io/tidy-room2/>**
+
 All pictures and sounds are made in code. The only asset file is the font (Fredoka, see
 `tidyroom/fonts/OFL.txt`).
 
@@ -28,8 +30,8 @@ pip install pygbag
 python tools/build_web.py --docs
 ```
 
-This rebuilds the `docs/` folder. GitHub Pages can serve it: Settings → Pages → Deploy from a
-branch → `main` / `/docs`. To try it on your own computer, run the next line and open
+This rebuilds the `docs/` folder. GitHub Pages publishes the `main` branch, and `index.html` in the
+main folder forwards to `docs/`, so commit and push `docs/` to update the online game. To try it on your own computer, run the next line and open
 <http://127.0.0.1:8000/> (not `localhost`):
 
 ```bash
