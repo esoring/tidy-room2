@@ -16,6 +16,7 @@ HINT_AFTER = 3       # seconds of holding a thing before its place shows up anyw
 MENU = pygame.Rect(40, 40, 130, 58)
 FIND = pygame.Rect(1000, 40, 160, 58)
 AGAIN = pygame.Rect(40, 700, 230, 64)
+NEXT = pygame.Rect(910, 700, 250, 64)
 
 
 class Item:
@@ -84,6 +85,7 @@ class Play:
         self.hold_time = self.time = 0.0
         self.done_for = 0.0               # seconds since everything became tidy
         self.sparks = []
+        self.next = None                  # what follows once everything is tidy: (label, action)
         self.image = pygame.Surface(room.size)
         room.paint(self.image)
 
@@ -115,6 +117,7 @@ class Play:
         if not self.loose:
             audio.play("done")
             self.game.finished(self.data)
+            self.next = self.game.after(self.data)
 
     def pick(self, pos, touch=False):
         x, y = self.cam.world(pos)
@@ -171,6 +174,8 @@ class Play:
                 self.back()
             elif not self.loose and self.done_for > 1 and AGAIN.collidepoint(e.pos):
                 self.start()
+            elif self.next and self.done_for > 1 and NEXT.collidepoint(e.pos):
+                self.next[1]()
             elif self.loose and FIND.collidepoint(e.pos):
                 self.choose(1)
             elif not self.held and not self.pick(e.pos, getattr(e, "touch", False)):
@@ -196,7 +201,7 @@ class Play:
             self.back()
         elif not self.loose:
             if go and self.done_for > 1:
-                self.start()
+                self.next[1]() if self.next else self.start()
         elif key in (pygame.K_LEFT, pygame.K_UP):
             self.choose(-1)
         elif key in (pygame.K_RIGHT, pygame.K_DOWN, pygame.K_TAB):
@@ -280,7 +285,11 @@ class Play:
             pygame.draw.rect(screen, INK, card.inflate(10, 10), border_radius=52)
             pygame.draw.rect(screen, WHITE, card, border_radius=48)
             text(screen, "All tidy!", card.center, 62)
-            button(screen, AGAIN, "Play again", GOLD)
+            button(screen, AGAIN, "Play again", WHITE if self.next else GOLD)
+            if self.next:
+                button(screen, NEXT, self.next[0], GOLD)
+                if self.next[0] == "Build a room":
+                    toast(screen, "All levels done! Now you can build your own rooms", 180)
         else:
             button(screen, pygame.Rect(525, 40, 150, 58), f"{len(self.items) - len(self.loose)} / {len(self.items)}")
             button(screen, FIND, "Find one", size=30)

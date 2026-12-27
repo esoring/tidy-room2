@@ -2,7 +2,8 @@
 
 A relaxing puzzle game in cartoon rooms, written in Python with pygame. Swipe around rooms that are
 bigger than the screen, pick up what is lying about and put it where it belongs. There is no timer, no
-score and no way to lose. You can also build your own rooms.
+score and no way to lose. Ten levels lead from a tiny nursery to a big loft; finish them all to unlock
+building your own rooms.
 
 ![The living room](screenshots/room.png)
 
@@ -28,9 +29,14 @@ python main.py
 - **Find one** shows you a thing that is still lying about.
 - **Keyboard:** arrow keys or Tab choose a thing, Space or Enter tidies it, Escape goes back.
 
+## Levels
+
+Finishing a level opens the next one. Finished levels keep a star and can be played again; the things lie
+somewhere else each time. The levels are in `tidyroom/rooms.py`.
+
 ## Building a room
 
-Choose **Build a room**, then drag furniture and things out of the panel, or tap them. Tap something in
+Once all ten levels are done, choose **Build a room**, then drag furniture and things out of the panel, or tap them. Tap something in
 the room to turn or remove it. Under **Room** you change the size (4 to 12 steps each way), walls and
 floor, and **Mess up** scatters the things. Rooms are saved by themselves: in the browser they stay in
 that one browser, on a computer they are in the `saves/` folder.
@@ -55,8 +61,8 @@ python -m http.server -d docs 8000
 - `tidyroom/art.py`: the cartoon look (outlines, shading, room perspective)
 - `tidyroom/furniture.py`: the furniture, what belongs in it and where things can lie on it
 - `tidyroom/items.py`: the things to tidy
-- `tidyroom/rooms.py`: the rooms that come with the game
+- `tidyroom/rooms.py`: the levels
 - `tidyroom/room.py`: how a room works and is painted
 - `tidyroom/menu.py`, `play.py`, `editor.py`: the three screens; `ui.py`: buttons and swiping
 - `tidyroom/game.py`: the main loop and the player's rooms; `store.py`: saving; `audio.py`: the sounds
-- `tests/play.py`: plays every room and builds one, without a window
+- `tests/play.py`: plays every level and builds a room, without a window

@@ -12,6 +12,7 @@ from .items import THINGS
 from .menu import Menu
 from .play import Play
 from .room import FLOORS, MAX_SIZE, MIN_SIZE, WALLS
+from .rooms import ROOMS
 from .settings import FPS, SCREEN_H, SCREEN_W, TITLE
 
 
@@ -48,6 +49,25 @@ class Game:
         except (ValueError, AttributeError, TypeError):
             self.rooms, self.done = [], []
         self.menu()
+
+    # ---- levels ----
+    def is_open(self, n):
+        """Level n opens when the one before it is done; a level once done stays open."""
+        return n == 0 or ROOMS[n - 1]["name"] in self.done or ROOMS[n]["name"] in self.done
+
+    def levels_done(self):
+        return sum(r["name"] in self.done for r in ROOMS)
+
+    def can_build(self):
+        return self.levels_done() == len(ROOMS)
+
+    def after(self, room):
+        """What follows a finished level: (label, action), or None."""
+        if room in ROOMS[:-1]:
+            return "Next level", lambda: self.play(ROOMS[ROOMS.index(room) + 1], self.menu)
+        if room in ROOMS and self.can_build():
+            return "Build a room", lambda: self.edit(self.new_room())
+        return None
 
     # ---- the player's rooms ----
     def save_rooms(self):

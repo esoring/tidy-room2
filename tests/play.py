@@ -25,6 +25,13 @@ from tidyroom.rooms import ROOMS
 
 random.seed(3)
 g = Game()
+# ---- at first only level 1 is open, and building is locked
+for card, room, own in g.scene.cards():
+    here = g.scene
+    g.scene.tap(card.center)
+    assert (g.scene is here) == (room is not ROOMS[0]), room
+    g.menu()
+assert not g.rooms
 shots = sys.argv[1] if len(sys.argv) > 1 else None
 
 
@@ -81,7 +88,9 @@ def carry(s, item, to):
 
 
 # ---- every built-in room: valid, scattered without stacks, and playable to the end
-for data in ROOMS:
+for level, data in enumerate(ROOMS):
+    assert g.is_open(level) and not g.can_build()
+    assert level + 1 == len(ROOMS) or not g.is_open(level + 1)
     room = Room(data)
     for p in room.pieces:
         assert room.fits(p, ignore=p), (data["name"], p.name, p.x, p.z)
@@ -122,6 +131,15 @@ for data in ROOMS:
     wait(2.2)
     shot("done_" + data["name"].replace(" ", "_"))
     assert data["name"] in g.done
+    if level + 1 < len(ROOMS):
+        tap(play.NEXT.center)
+        assert g.scene.data is ROOMS[level + 1]
+        if level == 4:
+            g.menu()
+            for _ in range(8):
+                wait(.05)
+            shot("menu_levels")
+assert g.can_build() and s.next[0] == "Build a room"
 tap(play.AGAIN.center)
 assert len(s.loose) == len(s.items)
 
