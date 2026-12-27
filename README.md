@@ -1,9 +1,10 @@
 # Tidy Room
 
-A small, relaxing puzzle game in a cartoon bedroom, written in Python with pygame. Pick up the
-12 things lying around and put them where they belong. There is no timer, no score and no way to lose.
+A relaxing puzzle game in cartoon rooms, written in Python with pygame. Swipe around rooms that are
+bigger than the screen, pick up what is lying about and put it where it belongs. There is no timer, no
+score and no way to lose. You can also build your own rooms.
 
-![The untidy bedroom](screenshots/room.png)
+![The living room](screenshots/room.png)
 
 **Play it in the browser: <https://esoring.github.io/tidy-room2/>**
 
@@ -17,11 +18,22 @@ pip install pygame-ce
 python main.py
 ```
 
-## Controls
+## Playing
 
-- **Mouse or finger:** drag a thing to its place. The place glows when you come near, or after you
-  have held the thing for three seconds. Dropped anywhere else, the thing just lies there.
-- **Keyboard:** arrow keys or Tab choose a thing, Space or Enter tidies it.
+- **Look around:** swipe on an empty part of the room (or use the mouse wheel).
+- **Tidy:** drag a thing to its place. The place glows when you come near, or after three seconds of
+  holding; an arrow points to it when it is out of view. Near the edge of the screen the room scrolls.
+- **No stacking:** a thing never lands on an untidied one but beside it, and a place stays blocked
+  while something untidy lies on it.
+- **Find one** shows you a thing that is still lying about.
+- **Keyboard:** arrow keys or Tab choose a thing, Space or Enter tidies it, Escape goes back.
+
+## Building a room
+
+Choose **Build a room**, then drag furniture and things out of the panel, or tap them. Tap something in
+the room to turn or remove it. Under **Room** you change the size (4 to 12 steps each way), walls and
+floor, and **Mess up** scatters the things. Rooms are saved by themselves: in the browser they stay in
+that one browser, on a computer they are in the `saves/` folder.
 
 ## Playing in a browser
 
@@ -41,8 +53,10 @@ python -m http.server -d docs 8000
 ## The code
 
 - `tidyroom/art.py`: the cartoon look (outlines, shading, room perspective)
-- `tidyroom/room.py`: the bedroom and its furniture
-- `tidyroom/items.py`: the things to tidy, where they start and where they belong
-- `tidyroom/game.py`: the rules and the screen
-- `tidyroom/audio.py`: the sounds
-- `tests/play.py`: plays the whole game without a window
+- `tidyroom/furniture.py`: the furniture, what belongs in it and where things can lie on it
+- `tidyroom/items.py`: the things to tidy
+- `tidyroom/rooms.py`: the rooms that come with the game
+- `tidyroom/room.py`: how a room works and is painted
+- `tidyroom/menu.py`, `play.py`, `editor.py`: the three screens; `ui.py`: buttons and swiping
+- `tidyroom/game.py`: the main loop and the player's rooms; `store.py`: saving; `audio.py`: the sounds
+- `tests/play.py`: plays every room and builds one, without a window

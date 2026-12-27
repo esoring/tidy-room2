@@ -86,22 +86,32 @@ def rounded(pts, r):
     return out
 
 
-class Pen:
-    """Draws on a w x h picture; (ox, oy) is where the point (0, 0) sits."""
+def _bounds(pts):
+    x0, y0 = int(min(p[0] for p in pts)) - 1, int(min(p[1] for p in pts)) - 1
+    return pygame.Rect(x0, y0, int(max(p[0] for p in pts)) - x0 + 2, int(max(p[1] for p in pts)) - y0 + 2)
 
-    def __init__(self, w, h, ox, oy):
-        self.size, self.o = (w, h), (ox, oy)
-        self.surf = pygame.Surface((w * SS, h * SS), pygame.SRCALPHA)
+
+class Pen:
+    """Draws on a w x h picture; (ox, oy) is where the point (0, 0) sits.
+
+    flip mirrors the drawing, which turns a thing from one wall to the other. The light stays where it is.
+    at moves everything drawn from then on; scale is the drawing size before done() brings it to w x h.
+    """
+
+    def __init__(self, w, h, ox, oy, flip=False, scale=SS):
+        self.size, self.o, self.at = (w, h), (ox, oy), (0, 0)
+        self.f, self.scale = -1 if flip else 1, scale
+        self.surf = pygame.Surface((int(w * scale), int(h * scale)), pygame.SRCALPHA)
 
     def done(self):
         return pygame.transform.smoothscale(self.surf, self.size)
 
     def _px(self, pts):
-        return [((x + self.o[0]) * SS, (y + self.o[1]) * SS) for x, y in pts]
+        (ox, oy), (ax, ay), f, k = self.o, self.at, self.f, self.scale
+        return [((f * (x + ax) + ox) * k, (y + ay + oy) * k) for x, y in pts]
 
-    @staticmethod
-    def _line(surf, pts, color, w):
-        r = w * SS / 2
+    def _line(self, surf, pts, color, w):
+        r = w * self.scale / 2
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
             d = math.hypot(x1 - x0, y1 - y0)
             if d:
@@ -117,12 +127,16 @@ class Pen:
     def shape(self, pts, color, paint=(), line=4, ink=INK):
         """A filled outline. paint is drawn inside it only: (points, color) or (points, color, line width)."""
         pts = self._px(pts)
-        x0, y0 = int(min(p[0] for p in pts)) - 1, int(min(p[1] for p in pts)) - 1
-        w, h = int(max(p[0] for p in pts)) - x0 + 2, int(max(p[1] for p in pts)) - y0 + 2
+        box = _bounds(pts).clip(self.surf.get_rect())
+        if not box:
+            return
+        x0, y0, w, h = box
         layer = pygame.Surface((w, h), pygame.SRCALPHA)
         layer.fill(color)
         for points, col, *width in paint:
             q = shift(self._px(points), -x0, -y0)
+            if not _bounds(q).inflate(24, 24).colliderect((0, 0, w, h)):
+                continue
             if width:
                 self._line(layer, q, col, width[0])
             else:
@@ -137,6 +151,7 @@ class Pen:
 
     def soft(self, pts, color, dx=5, dy=6, paint=(), **kw):
         """A round thing: lit from the upper left, with a shadow crescent at the lower right."""
+        dx *= self.f
         self.shape(pts, dark(color), [(shift(pts, -dx, -dy), color), *paint], **kw)
 
     def shadow(self, pts, alpha=60):
@@ -147,6 +162,9 @@ class Pen:
         a, b, c, d = iso(x0, y1, z0), iso(x1, y1, z0), iso(x1, y1, z1), iso(x0, y1, z1)
         e, f, g = iso(x1, y0, z0), iso(x1, y0, z1), iso(x0, y0, z1)
         edge = dark(color, 0.4)
-        self.shape(rounded([a, b, e, f, g, d], r), left or color,
-                   [([a, b, c, d], top or light(color)), ([b, c, f, e], right or dark(color)), *paint,
+        left, right = left or color, right or dark(color)
+        if self.f < 0:
+            left, right = right, left
+        self.shape(rounded([a, b, e, f, g, d], r), left,
+                   [([a, b, c, d], top or light(color)), ([b, c, f, e], right), *paint,
                     ([d, c, b], edge, 2), ([c, f], edge, 2)], line)
