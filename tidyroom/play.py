@@ -8,7 +8,7 @@ from . import audio
 from .art import INK, WHITE, star
 from .items import ANCHOR, THINGS, body, picture
 from .room import Room
-from .settings import BACK, SCREEN_H, SCREEN_W
+from .settings import SCREEN_H, SCREEN_W
 from .ui import GOLD, Camera, button, text, toast
 
 SNAP = 75            # how near (in pixels) a thing must come to its place
@@ -85,7 +85,7 @@ class Play:
         self.hold_time = self.time = 0.0
         self.done_for = 0.0               # seconds since everything became tidy
         self.sparks = []
-        self.next = None                  # what follows once everything is tidy: (label, action)
+        self.next = None                  # what follows once everything is tidy: (label, action, message)
         self.image = pygame.Surface(room.size)
         room.paint(self.image)
 
@@ -256,7 +256,7 @@ class Play:
         cam = self.cam
         view = cam.view()
         if not pygame.Rect((0, 0), self.room.size).contains(view):
-            screen.fill(BACK)
+            screen.fill(self.room.sky)
         screen.blit(self.image, (-view.x, -view.y))
         for i in self.items:
             if i.slot and not i.baked:
@@ -288,8 +288,8 @@ class Play:
             button(screen, AGAIN, "Play again", WHITE if self.next else GOLD)
             if self.next:
                 button(screen, NEXT, self.next[0], GOLD)
-                if self.next[0] == "Build a room":
-                    toast(screen, "All levels done! Now you can build your own rooms", 180)
+                if self.next[2]:
+                    toast(screen, self.next[2], 180)
         else:
             button(screen, pygame.Rect(525, 40, 150, 58), f"{len(self.items) - len(self.loose)} / {len(self.items)}")
             button(screen, FIND, "Find one", size=30)

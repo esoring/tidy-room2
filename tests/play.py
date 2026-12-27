@@ -21,7 +21,7 @@ from tidyroom.furniture import FURNITURE
 from tidyroom.game import Game
 from tidyroom.items import THINGS
 from tidyroom.room import Room
-from tidyroom.rooms import ROOMS
+from tidyroom.rooms import BUILD_AFTER, ROOMS
 
 random.seed(3)
 g = Game()
@@ -32,6 +32,7 @@ for card, room, own in g.scene.cards():
     assert (g.scene is here) == (room is not ROOMS[0]), room
     g.menu()
 assert not g.rooms
+assert len(ROOMS) == len({r["name"] for r in ROOMS}) == 50
 shots = sys.argv[1] if len(sys.argv) > 1 else None
 
 
@@ -89,7 +90,7 @@ def carry(s, item, to):
 
 # ---- every built-in room: valid, scattered without stacks, and playable to the end
 for level, data in enumerate(ROOMS):
-    assert g.is_open(level) and not g.can_build()
+    assert g.is_open(level) and g.can_build() == (level >= BUILD_AFTER)
     assert level + 1 == len(ROOMS) or not g.is_open(level + 1)
     room = Room(data)
     for p in room.pieces:
@@ -134,11 +135,11 @@ for level, data in enumerate(ROOMS):
     if level + 1 < len(ROOMS):
         tap(play.NEXT.center)
         assert g.scene.data is ROOMS[level + 1]
-        if level == 4:
+        if level in (4, 16, 33):
             g.menu()
             for _ in range(8):
                 wait(.05)
-            shot("menu_levels")
+            shot(f"menu_levels{level}")
 assert g.can_build() and s.next[0] == "Build a room"
 tap(play.AGAIN.center)
 assert len(s.loose) == len(s.items)
@@ -180,8 +181,9 @@ g.menu()
 # ---- build a room by hand
 wait(.2)
 shot("menu")
-new = next(c for c, r, own in g.scene.cards() if r is None)
-g.scene.move(9999)
+for there in (True, False, True):
+    tap(menu.JUMP.center)
+    assert g.scene.at_mine() == there
 new = next(c for c, r, own in g.scene.cards() if r is None)
 tap(new.center)
 e = g.scene
@@ -198,16 +200,22 @@ def panel(name):
 
 tap(editor.PLAY.center)
 assert g.scene is e and e.message                 # an empty room cannot be played
-for name in FURNITURE:                            # a tap finds a free place for everything
-    tap(panel(name))
-assert len(e.data["furniture"]) == len(FURNITURE), e.message
-for p in e.room.pieces:
-    assert e.room.fits(p, ignore=p), p.name
-wait(.1)
-shot("editor_full")
-while e.data["furniture"]:
-    e.sel = ("furniture", 0)
-    tap(editor.REMOVE.center)
+for start in range(0, len(FURNITURE), 19):        # a tap finds a free place for everything
+    names = list(FURNITURE)[start:start + 19]
+    e.data["w"] = e.data["d"] = 9
+    e.changed()
+    for name in names:
+        tap(panel(name))
+    assert [f[0] for f in e.data["furniture"]] == names, e.message
+    for p in e.room.pieces:
+        assert e.room.fits(p, ignore=p), p.name
+    wait(.1)
+    shot(f"editor_full{start}")
+    while e.data["furniture"]:
+        e.sel = ("furniture", 0)
+        tap(editor.REMOVE.center)
+e.data["w"], e.data["d"] = 7, 6
+e.changed()
 
 
 def drag(a, b):
@@ -270,7 +278,7 @@ saved = json.loads(json.dumps(g.rooms))
 g = Game()
 assert g.rooms == saved and "Bedroom" in g.done
 assert isinstance(g.scene, menu.Menu)
-g.scene.move(9999)
+g.scene.move(99999)
 wait(.3)
 shot("menu_own")
 mine = next(c for c, r, own in g.scene.cards() if own)

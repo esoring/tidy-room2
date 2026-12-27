@@ -7,7 +7,7 @@ from .furniture import FURNITURE, pictures
 from .items import ANCHOR, THINGS, body, picture
 from .play import MENU
 from .room import FLOORS, MAX_SIZE, MIN_SIZE, STEP, WALLS, Piece, Room
-from .settings import BACK, SCREEN_H, SCREEN_W
+from .settings import SCREEN_H, SCREEN_W
 from .ui import CORAL, GOLD, TAP, Camera, button, text, toast
 
 PANEL = pygame.Rect(0, 630, SCREEN_W, 170)
@@ -320,7 +320,7 @@ class Editor:
     def draw(self, screen):
         cam, room, d = self.cam, self.room, self.drag
         view = cam.view()
-        screen.fill(BACK)
+        screen.fill(room.sky)
         screen.blit(self.image, (-view.x, -view.y))
         moving = d if d and d.get("moved") else None
         if self.sel and self.sel[0] == "furniture" and not moving:

@@ -9,7 +9,7 @@ import random
 
 import pygame
 
-from .art import WHITE, Pen, dark, iso, light, mix
+from .art import WHITE, Pen, dark, iso, light, mix, oval, star
 from .furniture import FURNITURE, MINT, WOOD, flat, pictures, quad
 from .items import ANCHOR, THINGS, body, picture
 from .settings import BACK
@@ -17,9 +17,21 @@ from .settings import BACK
 WALL_H = 2.6
 SIDE, ABOVE, BELOW = 130, 90, 90      # empty space around the room
 MIN_SIZE, MAX_SIZE = 4, 12
-WALLS = [((255, 226, 160), MINT), ((255, 206, 196), (255, 170, 178)), ((206, 226, 255), (150, 190, 246)),
-         ((224, 240, 200), (170, 214, 150)), ((232, 218, 255), (190, 166, 240))]
-FLOORS = ["wood", "tiles", "carpet"]
+# left wall, right wall, what is outside, pattern
+WALLS = [((255, 226, 160), MINT, BACK, None), ((255, 206, 196), (255, 170, 178), BACK, None),
+         ((206, 226, 255), (150, 190, 246), BACK, None), ((224, 240, 200), (170, 214, 150), BACK, None),
+         ((232, 218, 255), (190, 166, 240), BACK, None),
+         ((96, 88, 168), (74, 70, 146), (44, 40, 92), "stars"), ((116, 206, 226), (78, 178, 212), (44, 122, 168), "bubbles"),
+         ((186, 222, 134), (132, 194, 116), (238, 214, 150), "leaves"), ((156, 124, 192), (126, 96, 168), (72, 52, 104), "moons"),
+         ((255, 206, 228), (255, 232, 168), (190, 232, 240), "sprinkles"), ((222, 168, 116), (196, 140, 94), (120, 200, 226), "boards"),
+         ((198, 194, 214), (172, 168, 194), (150, 180, 224), "bricks"), ((212, 238, 252), (178, 220, 246), (112, 164, 216), "flakes")]
+# kind of floor, its color, a second color
+FLOORS = {"wood": ("planks", WOOD, None), "tiles": ("checks", (255, 240, 222), (178, 220, 224)),
+          "carpet": ("dots", (236, 196, 226), None), "metal": ("plates", (176, 182, 214), (160, 166, 202)),
+          "sand": ("dots", (250, 222, 164), None), "grass": ("dots", (150, 208, 116), None),
+          "slabs": ("plates", (148, 130, 176), (134, 116, 162)), "sweets": ("checks", (255, 246, 236), (255, 206, 222)),
+          "deck": ("planks", (196, 134, 88), None), "stone": ("plates", (212, 206, 222), (194, 188, 208)),
+          "ice": ("plates", (220, 242, 254), (202, 232, 250))}
 STEP = .25
 
 
@@ -75,6 +87,10 @@ class Room:
             self.order.append(nxt)
             rest.remove(nxt)
         self._spots = None
+
+    @property
+    def sky(self):
+        return WALLS[self.data["walls"]][2]
 
     def px(self, x, y, z):
         a, b = iso(x, y, z)
@@ -175,7 +191,7 @@ class Room:
             for x in range(0, self.size[0], 400):
                 for y in range(0, self.size[1], 400):
                     p = Pen(400, 400, self.ox - x, self.oy - y, scale=2)
-                    p.surf.fill(BACK)
+                    p.surf.fill(self.sky)
                     paint_shell(p, *key)
                     self._shell.blit(p.done(), (x, y))
         return self._shell
@@ -201,7 +217,7 @@ class Room:
         k = min(w / self.size[0], h / self.size[1])
         s = .5
         p = Pen(*self.size, self.ox, self.oy, scale=s)
-        p.surf.fill(BACK)
+        p.surf.fill(self.sky)
         paint_shell(p, self.w, self.d, self.data["walls"], self.data["floor"])
         for q in self.order:
             x, y = self.corner(q)
@@ -209,33 +225,71 @@ class Room:
                 if im:
                     p.surf.blit(pygame.transform.smoothscale_by(im, s), (x * s, y * s))
         out = pygame.Surface((w, h))
-        out.fill(BACK)
+        out.fill(self.sky)
         im = pygame.transform.smoothscale(p.surf, (int(self.size[0] * k), int(self.size[1] * k)))
         out.blit(im, im.get_rect(center=(w // 2, h // 2)))
         return out
 
 
+def pattern(kind, on, color, length, seed):
+    """The wallpaper of the wilder worlds; on(a, y) is a point on the wall."""
+    rnd, out = random.Random(seed), []
+    if kind == "boards":
+        return [([on(0, y), on(length, y)], dark(color, .25), 4) for y in (.5, .85, 1.2, 1.55, 1.9, 2.25)] + [
+            ([on(a, y), on(a, y + .35)], dark(color, .25), 4) for y in (.15, .5, .85, 1.2, 1.55, 1.9, 2.25)
+            for a in (rnd.uniform(0, 1) + i * 2 for i in range(math.ceil(length / 2)))]
+    if kind == "bricks":
+        for j in range(8):
+            y = .15 + j * .3
+            out.append(([on(0, y), on(length, y)], dark(color, .16), 4))
+            out += [([on(a, y), on(a, y + .3)], dark(color, .16), 4) for a in (.35 * (j % 2) + i * .7 for i in range(math.ceil(length / .7)))]
+        return out
+    for i in range(int(length * 2)):
+        for j in range(3):
+            a, y = i * .5 + rnd.uniform(.05, .45), .4 + j * .75 + rnd.uniform(0, .5)
+            x, py = on(a, y)
+            r = rnd.uniform(.6, 1.2)
+            if kind == "stars":
+                out.append((star(x, py, 9 * r), (255, 232, 150) if rnd.random() < .5 else light(color, .7)))
+            elif kind == "bubbles":
+                out.append((oval(x, py, 11 * r, 12 * r), light(color, .55), 4))
+            elif kind == "leaves":
+                out.append((oval(x, py, 16 * r, 6 * r, rnd.uniform(0, 180)), light(color, .3) if rnd.random() < .5 else dark(color, .12)))
+            elif kind == "moons":
+                out += [(oval(x, py, 11 * r, 12 * r), (240, 220, 160)), (oval(x + 5 * r, py - 3 * r, 9 * r, 10 * r), color)]
+            elif kind == "sprinkles":
+                t = rnd.uniform(0, math.pi)
+                out.append(([(x, py), (x + 13 * math.cos(t), py + 13 * math.sin(t))],
+                            rnd.choice(((255, 122, 107), (126, 200, 226), (190, 166, 240), WHITE)), 11))
+            elif kind == "flakes":
+                out += [([(x - 11 * r * math.cos(t), py - 11 * r * math.sin(t)), (x + 11 * r * math.cos(t), py + 11 * r * math.sin(t))], WHITE, 4)
+                        for t in (.5, 1.55, 2.6)]
+    return out
+
+
 def paint_shell(p, w, d, walls, floor):
-    left, right = WALLS[walls]
+    left, right, _, paper = WALLS[walls]
     rnd = random.Random(4)
     ground = lambda a, b: iso(a, 0, b)
     paint = []
-    if FLOORS[floor] == "wood":
-        color = WOOD
+    kind, color, second = list(FLOORS.values())[floor]
+    if kind == "planks":
         for i in range(math.ceil(d / .4)):
             z = i * .4
-            paint.append((quad(ground, 0, z, w, min(z + .4, d)), mix(WOOD, light(WOOD), rnd.random() * .55)))
+            paint.append((quad(ground, 0, z, w, min(z + .4, d)), mix(color, light(color), rnd.random() * .55)))
             x = rnd.uniform(.4, 1.8)
             while x < w:
-                paint.append(([ground(x, z), ground(x, min(z + .4, d))], dark(WOOD, .3), 2))
+                paint.append(([ground(x, z), ground(x, min(z + .4, d))], dark(color, .3), 2))
                 x += rnd.uniform(1.4, 2.2)
-            paint.append(([ground(0, z), ground(w, z)], dark(WOOD, .3), 2))
-    elif FLOORS[floor] == "tiles":
-        color = (255, 240, 222)
-        paint += [(quad(ground, i * .5, k * .5, i * .5 + .5, k * .5 + .5), (178, 220, 224))
+            paint.append(([ground(0, z), ground(w, z)], dark(color, .3), 2))
+    elif kind == "checks":
+        paint += [(quad(ground, i * .5, k * .5, i * .5 + .5, k * .5 + .5), second)
                   for i in range(w * 2) for k in range(d * 2) if (i + k) % 2]
+    elif kind == "plates":
+        paint += [(quad(ground, i, k, i + 1, k + 1), second) for i in range(w) for k in range(d) if (i + k) % 2]
+        paint += [([ground(i, 0), ground(i, d)], dark(color, .2), 3) for i in range(1, w)]
+        paint += [([ground(0, k), ground(w, k)], dark(color, .2), 3) for k in range(1, d)]
     else:
-        color = (236, 196, 226)
         paint.append((quad(ground, 0, 0, w, d), color))
         paint += [(flat(ground, i + .25 + (k % 2) * .5, k * .5 + .25, .05, .05), light(color, .6))
                   for i in range(w) for k in range(d * 2)]
@@ -243,9 +297,10 @@ def paint_shell(p, w, d, walls, floor):
 
     on_left, on_right = (lambda z, y: iso(0, y, z)), (lambda x, y: iso(x, y, 0))
     dots = [(flat(on_left, .3 + i * .4 + (j % 2) * .2, .35 + j * .32, .035, .035), light(left, .6))
-            for i in range(int(d * 2.5)) for j in range(7)]
+            for i in range(int(d * 2.5)) for j in range(7)] if not paper else pattern(paper, on_left, left, d, 1)
     p.box(-.14, 0, -.14, 0, WALL_H, d, left, r=8, top=WHITE, right=left, left=light(left), paint=dots + [
         (quad(on_left, -.2, 0, d, .15), WHITE), ([on_left(0, .15), on_left(d, .15)], dark(left), 2)])
-    stripes = [(quad(on_right, i * .4, 0, i * .4 + .2, WALL_H), light(right, .28)) for i in range(int(w * 2.5))]
+    stripes = [(quad(on_right, i * .4, 0, i * .4 + .2, WALL_H), light(right, .28)) for i in range(int(w * 2.5))
+               ] if not paper else pattern(paper, on_right, right, w, 2)
     p.box(0, 0, -.14, w, WALL_H, 0, right, r=8, top=WHITE, left=right, right=dark(right), paint=stripes + [
         (quad(on_right, 0, 0, w, .15), WHITE), ([on_right(0, .15), on_right(w, .15)], dark(right), 2)])

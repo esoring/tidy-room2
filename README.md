@@ -2,8 +2,9 @@
 
 A relaxing puzzle game in cartoon rooms, written in Python with pygame. Swipe around rooms that are
 bigger than the screen, pick up what is lying about and put it where it belongs. There is no timer, no
-score and no way to lose. Ten levels lead from a tiny nursery to a big loft; finish them all to unlock
-building your own rooms.
+score and no way to lose. Fifty levels lead from a tiny nursery through eight wild worlds: space, under water,
+dinosaurs, a witch's house, candy land, pirates, a castle with dragons and an ice world. Ten finished levels
+unlock building your own rooms.
 
 ![The living room](screenshots/room.png)
 
@@ -32,11 +33,12 @@ python main.py
 ## Levels
 
 Finishing a level opens the next one. Finished levels keep a star and can be played again; the things lie
-somewhere else each time. The levels are in `tidyroom/rooms.py`.
+somewhere else each time. The levels are in `tidyroom/rooms.py`: the first ten are laid out by hand, the
+others list their furniture and are furnished by the game, always in the same way.
 
 ## Building a room
 
-Once all ten levels are done, choose **Build a room**, then drag furniture and things out of the panel, or tap them. Tap something in
+Once the first ten levels are done, choose **Build a room**, then drag furniture and things out of the panel, or tap them. Tap something in
 the room to turn or remove it. Under **Room** you change the size (4 to 12 steps each way), walls and
 floor, and **Mess up** scatters the things. Rooms are saved by themselves: in the browser they stay in
 that one browser, on a computer they are in the `saves/` folder.

@@ -12,7 +12,7 @@ from .items import THINGS
 from .menu import Menu
 from .play import Play
 from .room import FLOORS, MAX_SIZE, MIN_SIZE, WALLS
-from .rooms import ROOMS
+from .rooms import BUILD_AFTER, ROOMS
 from .settings import FPS, SCREEN_H, SCREEN_W, TITLE
 
 
@@ -59,14 +59,19 @@ class Game:
         return sum(r["name"] in self.done for r in ROOMS)
 
     def can_build(self):
-        return self.levels_done() == len(ROOMS)
+        return all(r["name"] in self.done for r in ROOMS[:BUILD_AFTER])
 
     def after(self, room):
-        """What follows a finished level: (label, action), or None."""
+        """What follows a finished level: (label, action, message), or None."""
         if room in ROOMS[:-1]:
-            return "Next level", lambda: self.play(ROOMS[ROOMS.index(room) + 1], self.menu)
+            n = ROOMS.index(room) + 1
+            old, new = room.get("world"), ROOMS[n].get("world")
+            message = f"Next world: {new}" if new != old else ""
+            if n == BUILD_AFTER:
+                message = "Now you can build your own rooms!   " + message
+            return "Next level", lambda: self.play(ROOMS[n], self.menu), message
         if room in ROOMS and self.can_build():
-            return "Build a room", lambda: self.edit(self.new_room())
+            return "Build a room", lambda: self.edit(self.new_room()), f"You did it: all {len(ROOMS)} levels are done!"
         return None
 
     # ---- the player's rooms ----
@@ -76,7 +81,7 @@ class Game:
     def new_room(self):
         used = [r["name"] for r in self.rooms]
         n = next(n for n in range(1, len(used) + 2) if f"My room {n}" not in used)
-        room = {"name": f"My room {n}", "w": 7, "d": 6, "walls": n % len(WALLS), "floor": 0, "furniture": [], "things": []}
+        room = {"name": f"My room {n}", "w": 7, "d": 6, "walls": n % 5, "floor": 0, "furniture": [], "things": []}
         self.rooms.append(room)
         self.save_rooms()
         return room
