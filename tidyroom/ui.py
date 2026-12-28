@@ -29,6 +29,10 @@ def text(screen, message, center, size=32, color=INK):
     screen.blit(im, im.get_rect(center=center))
 
 
+def clock(seconds):
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
 def button(screen, rect, label, color=WHITE, size=32):
     pygame.draw.rect(screen, INK, rect.inflate(10, 10), border_radius=40)
     pygame.draw.rect(screen, color, rect, border_radius=36)

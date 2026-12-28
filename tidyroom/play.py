@@ -1,15 +1,17 @@
 """Tidying a room: swipe to look around, pick things up, put them where they belong."""
 import math
 import random
+from functools import lru_cache
 
 import pygame
 
 from . import audio
 from .art import INK, WHITE, star
-from .items import ANCHOR, THINGS, body, picture
+from .items import ANCHOR, body, picture
 from .room import Room
 from .settings import SCREEN_H, SCREEN_W
-from .ui import GOLD, Camera, button, text, toast
+from .themed_items import THINGS
+from .ui import GOLD, Camera, button, clock, text, toast
 
 SNAP = 75            # how near (in pixels) a thing must come to its place
 HINT_AFTER = 3       # seconds of holding a thing before its place shows up anyway
@@ -61,6 +63,32 @@ def ghost(name, flip, blocked):
     return im
 
 
+NIGHT = (34, 30, 60)         # the colors are multiplied with this where no lamp shines
+LAMP = 250
+
+
+@lru_cache(None)
+def lamplight():
+    light = pygame.Surface((LAMP * 2, LAMP * 2))
+    light.fill(NIGHT)
+    for i in range(40):
+        t = 1 - (1 - i / 39) ** 1.5
+        pygame.draw.circle(light, [n + (255 - n) * t for n in NIGHT], (LAMP, LAMP), LAMP - 110 * i / 39)
+    return light
+
+
+def nightfall(screen, x, y):
+    """Darken everything but a round spot at (x, y)."""
+    lamp = pygame.Rect(x - LAMP, y - LAMP, LAMP * 2, LAMP * 2)
+    screen.blit(lamplight(), lamp, special_flags=pygame.BLEND_RGB_MULT)
+    seen = lamp.clip(screen.get_rect())
+    if not seen:
+        seen = pygame.Rect(0, 0, 0, 0)
+    for r in ((0, 0, SCREEN_W, seen.y), (0, seen.bottom, SCREEN_W, SCREEN_H - seen.bottom),
+              (0, seen.y, seen.x, seen.h), (seen.right, seen.y, SCREEN_W - seen.right, seen.h)):
+        screen.fill(NIGHT, r, pygame.BLEND_RGB_MULT)
+
+
 class Play:
     def __init__(self, game, data, back):
         """back is called to leave the room."""
@@ -68,17 +96,21 @@ class Play:
         self.room = Room({**data, "things": []})
         self.slots = self.room.slots()
         self.cam = Camera(self.room.size)
-        self.start()
+        self.light = (SCREEN_W / 2, SCREEN_H / 2)        # where the lamp of the night mode shines
+        self.start(game.half.get(data["name"]))
 
-    def start(self):
+    def start(self, half=None):
+        """Scatter the things, or go on with a room that was left half tidied."""
         room = self.room
-        self.items = []
-        things = room.scatter(self.data["scatter"]) if "scatter" in self.data else self.data["things"]
-        for name, *at in things:
-            spot = room.settle(name, *room.px(*at), [i.body() for i in self.items])
-            if spot:
-                self.items.append(Item(name, *spot[:2], spot[3]))
-        self.loose = list(self.items)
+        self.items, self.seconds = [], 0.0
+        if not (half and self.resume(half)):
+            self.items, self.seconds = [], 0.0
+            things = room.scatter(self.data["scatter"]) if "scatter" in self.data else self.data["things"]
+            for name, *at in things:
+                spot = room.settle(name, *room.px(*at), [i.body() for i in self.items])
+                if spot:
+                    self.items.append(Item(name, *spot[:2], spot[3]))
+        self.loose = [i for i in self.items if not i.slot]
         self.held = self.chosen = None
         self.swiping = False
         self.grab = self.pointer = (0, 0)
@@ -86,8 +118,50 @@ class Play:
         self.done_for = 0.0               # seconds since everything became tidy
         self.sparks = []
         self.next = None                  # what follows once everything is tidy: (label, action, message)
+        self.record = False
         self.image = pygame.Surface(room.size)
-        room.paint(self.image)
+        room.paint(self.image, [(*i.slot, i.name) for i in self.items if i.slot])
+
+    def keep(self):
+        """Remember how far this room is: [name, number of its place] or [name, x, y, z] for every thing."""
+        if not self.loose or self.data.get("surprise"):
+            return
+        places = [(p, n) for _, p, n, _ in self.slots]
+        spots = {s[:2]: s[2] for s in self.room.spots()}
+        things = [[i.name, places.index(i.slot)] if i.slot else [i.name, *spots.get(tuple(i.goal), (1, 0, 1))] for i in self.items]
+        half = self.game.half
+        half.pop(self.data["name"], None)
+        half[self.data["name"]] = {"seconds": round(self.seconds, 1), "things": things}
+        while len(half) > 8:                             # the ones left longest ago are forgotten
+            del half[next(iter(half))]
+        self.game.save_rooms()
+
+    def resume(self, half):
+        """Put the things back as keep() found them; False if that does not fit this room."""
+        try:
+            names = self.data["scatter"] if "scatter" in self.data else [t[0] for t in self.data["things"]]
+            if sorted(t[0] for t in half["things"]) != sorted(names):
+                return False
+            used = set()
+            for name, *at in sorted(half["things"], key=len):            # those in their places first
+                if len(at) == 1:
+                    kind, piece, n, pos = self.slots[at[0]]
+                    if kind != THINGS[name][0] or at[0] in used:
+                        return False
+                    used.add(at[0])
+                    item = Item(name, *pos, None)
+                    item.slot, item.baked = (piece, n), True
+                    self.items.append(item)
+                    continue
+                self.loose = [i for i in self.items if not i.slot]
+                spot = self.room.settle(name, *self.room.px(*at), [i.body() for i in self.loose])
+                if not spot:
+                    return False
+                self.items.append(Item(name, *spot[:2], spot[3]))
+            self.seconds = float(half["seconds"])
+            return any(not i.slot for i in self.items)
+        except (KeyError, TypeError, ValueError, IndexError):
+            return False
 
     # ---- rules ----
     def place_for(self, item):
@@ -116,8 +190,10 @@ class Play:
         self.burst(at[0], at[1] - 25, 9)
         if not self.loose:
             audio.play("done")
-            self.game.finished(self.data)
+            self.record = self.game.finished(self.data, self.seconds)
             self.next = self.game.after(self.data)
+        else:
+            self.keep()
 
     def pick(self, pos, touch=False):
         x, y = self.cam.world(pos)
@@ -169,9 +245,11 @@ class Play:
 
     # ---- input ----
     def handle(self, e):
+        if e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION):
+            self.light = e.pos
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             if MENU.collidepoint(e.pos):
-                self.back()
+                self.leave()
             elif not self.loose and self.done_for > 1 and AGAIN.collidepoint(e.pos):
                 self.start()
             elif self.next and self.done_for > 1 and NEXT.collidepoint(e.pos):
@@ -194,11 +272,16 @@ class Play:
         elif e.type == pygame.KEYDOWN and not self.held:
             self.key(e.key)
 
+    def leave(self):
+        if len(self.loose) < len(self.items):
+            self.keep()
+        self.back()
+
     def key(self, key):
         """Without a mouse: arrows or Tab choose a thing, Space or Enter tidies it, Escape leaves."""
         go = key in (pygame.K_SPACE, pygame.K_RETURN)
         if key == pygame.K_ESCAPE:
-            self.back()
+            self.leave()
         elif not self.loose:
             if go and self.done_for > 1:
                 self.next[1]() if self.next else self.start()
@@ -210,6 +293,10 @@ class Play:
             _, blocked, *place = self.place_for(self.chosen)
             if blocked:
                 audio.play("drop")
+                if self.chosen.on:           # it may be in the way itself: put it on the floor
+                    spot = self.room.settle(self.chosen.name, *self.chosen.goal, self.taken(self.chosen), floor=True)
+                    if spot:
+                        self.chosen.goal, self.chosen.on = spot[:2], None
             else:
                 self.cam.show(*place[2])
                 self.tidy(self.chosen, *place)
@@ -229,6 +316,8 @@ class Play:
     def update(self, dt):
         self.time += dt
         self.hold_time += dt
+        if self.loose or self.held:
+            self.seconds += dt
         if self.held:
             self.cam.edge(self.pointer, dt)
             self.carry(self.pointer)
@@ -264,6 +353,12 @@ class Play:
         for i in sorted(self.loose, key=lambda i: i.pos[1]):
             if i is not self.held and view.inflate(200, 200).collidepoint(i.pos):
                 i.draw(screen, cam)
+        if self.game.mode == "Night" and self.loose:
+            x, y = self.light
+            if self.chosen:
+                x, y = self.chosen.middle()
+                x, y = x - cam.x, y - cam.y
+            nightfall(screen, x, y)
         if self.held:
             self.draw_place(screen)
             self.held.draw(screen, cam, held=True)
@@ -290,9 +385,13 @@ class Play:
                 button(screen, NEXT, self.next[0], GOLD)
                 if self.next[2]:
                     toast(screen, self.next[2], 180)
+            if self.game.mode == "Stopwatch":
+                toast(screen, clock(self.seconds) + ("   Your best time!" if self.record else ""), 645)
         else:
             button(screen, pygame.Rect(525, 40, 150, 58), f"{len(self.items) - len(self.loose)} / {len(self.items)}")
             button(screen, FIND, "Find one", size=30)
+            if self.game.mode == "Stopwatch":
+                toast(screen, clock(self.seconds), 142)
 
     def draw_place(self, screen):
         far, blocked, piece, _, at = self.place_for(self.held)
@@ -300,7 +399,7 @@ class Play:
         if glow <= 0:
             return
         if blocked and far < SNAP:
-            toast(screen, "Something untidy is in the way here", 150)
+            toast(screen, "Something untidy is in the way here", 205)
         x, y = at[0] - self.cam.x, at[1] - self.cam.y
         im = ghost(self.held.name, piece.flip, blocked)
         im.set_alpha(int(min(glow, 1) * (175 + 50 * math.sin(self.time * 6))))

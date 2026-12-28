@@ -1,4 +1,9 @@
-"""Plays the game with mouse events, without a window:  python tests/play.py [folder for screenshots]"""
+"""Plays the game with mouse events, without a window:
+
+    python tests/play.py [folder for screenshots] [part/parts]
+
+Playing all levels takes a few minutes; 1/4, 2/4, 3/4 and 4/4 can run at the same time instead.
+"""
 import json
 import math
 import os
@@ -17,23 +22,29 @@ from tidyroom import store
 store.FOLDER = tempfile.mkdtemp()        # never touch the player's own rooms
 
 from tidyroom import editor, menu, play
-from tidyroom.furniture import FURNITURE
 from tidyroom.game import Game
-from tidyroom.items import THINGS
 from tidyroom.room import Room
-from tidyroom.rooms import BUILD_AFTER, ROOMS
+from tidyroom.rooms import BUILD_AFTER, ROOMS, WORLDS, furnish
+from tidyroom.themed_furniture import FURNITURE
+from tidyroom.themed_items import THINGS
 
 random.seed(3)
 g = Game()
 # ---- at first only level 1 is open, and building is locked
-for card, room, own in g.scene.cards():
-    here = g.scene
-    g.scene.tap(card.center)
-    assert (g.scene is here) == (room is not ROOMS[0]), room
-    g.menu()
-assert not g.rooms
-assert len(ROOMS) == len({r["name"] for r in ROOMS}) == 50
+for view in (None, 0):
+    for n in range(len(menu.Menu(g, view).cards())):
+        g.scene = here = menu.Menu(g, view)
+        card, what, x = here.cards()[n]
+        here.tap(card.center)
+        assert (g.scene is here) == (n > 0), x["name"]
+g.worlds()
+here = g.scene
+here.tap(menu.RIGHT.center)
+assert g.scene is here and here.message and not g.rooms
+assert len(ROOMS) == len({r["name"] for r in ROOMS}) == 200
+assert sum(len(w["levels"]) for w in WORLDS) == 200
 shots = sys.argv[1] if len(sys.argv) > 1 else None
+part, parts = map(int, sys.argv[2].split("/")) if len(sys.argv) > 2 else (1, 1)
 
 
 def ev(kind, pos, rel=(0, 0)):
@@ -88,10 +99,24 @@ def carry(s, item, to):
     return pos
 
 
+def finish(s):
+    """Tidy the rest with the keyboard."""
+    for _ in range(400):
+        if s.loose:
+            s.key(pygame.K_RIGHT)
+            s.key(pygame.K_SPACE)
+    assert not s.loose
+
+
 # ---- every built-in room: valid, scattered without stacks, and playable to the end
 for level, data in enumerate(ROOMS):
-    assert g.is_open(level) and g.can_build() == (level >= BUILD_AFTER)
-    assert level + 1 == len(ROOMS) or not g.is_open(level + 1)
+    if level % parts != part - 1:
+        continue
+    g.done = [r["name"] for r in ROOMS[:level]]
+    assert g.is_open(data) and g.can_build() == (level >= BUILD_AFTER)
+    assert level + 1 == len(ROOMS) or not g.is_open(ROOMS[level + 1])
+    furnish(data)
+    assert len(data["scatter"]) >= 6
     room = Room(data)
     for p in room.pieces:
         assert room.fits(p, ignore=p), (data["name"], p.name, p.x, p.z)
@@ -102,7 +127,7 @@ for level, data in enumerate(ROOMS):
     no_stacks(s)
 
     # dropped right on top of other things, a thing always ends up beside them
-    for _ in range(25):
+    for _ in range(25 if level < 10 else 8):
         a, b = random.sample(s.loose, 2)
         pos = carry(s, a, b.goal)
         held, at = s.held, s.place_for(s.held)
@@ -124,7 +149,11 @@ for level, data in enumerate(ROOMS):
         pos = carry(s, item, (x, y))
         held = s.held
         blocked = s.place_for(held)[1]
+        if blocked:                       # put it on the floor, away from the places that may be blocked by it
+            clear = random.choice([p for p in s.room.spots() if p[3] is None])
         release(pos)
+        if blocked and held.on:
+            release(carry(s, held, clear[:2]))
         assert blocked != bool(held.slot), held.name
         wait(.1)
     assert not s.loose, data["name"]
@@ -135,14 +164,91 @@ for level, data in enumerate(ROOMS):
     if level + 1 < len(ROOMS):
         tap(play.NEXT.center)
         assert g.scene.data is ROOMS[level + 1]
-        if level in (4, 16, 33):
-            g.menu()
-            for _ in range(8):
-                wait(.05)
-            shot(f"menu_levels{level}")
-assert g.can_build() and s.next[0] == "Build a room"
+        g.scene.leave()
+        assert isinstance(g.scene, menu.Menu) and data["name"] not in g.half
+        if level in (4, 16, 33, 90, 150):
+            for name, open_menu in (("levels", None), ("worlds", g.worlds)):
+                if open_menu:
+                    open_menu()
+                for _ in range(8):
+                    wait(.05)
+                shot(f"menu_{name}{level}")
+if part != 1:
+    print("ok")
+    sys.exit()
+
+g.done = [r["name"] for r in ROOMS[:-1]]
+g.finished(ROOMS[-1], 60)
+assert g.can_build() and g.after(ROOMS[-1])[0] == "Build a room"
+
+# ---- a half tidied room is still so after a restart, with the clock, and starts anew on request
+g.mode = "Stopwatch"
+g.play(ROOMS[5], g.menu)
+s = g.scene
+for _ in range(7):
+    s.key(pygame.K_RIGHT)
+    s.key(pygame.K_SPACE)
+wait(3)
+kept = sorted((i.name, i.goal, bool(i.slot)) for i in s.items)
+s.leave()
+g = Game()
+assert g.mode == "Stopwatch" and ROOMS[5]["name"] in g.half
+g.play(ROOMS[5], g.menu)
+s = g.scene
+assert sorted((i.name, i.goal, bool(i.slot)) for i in s.items) == kept and 0 < len(s.loose) == sum(not tidy for *_, tidy in kept) < len(kept)
+assert 2.9 < s.seconds < 3.1
+no_stacks(s)
+wait(.1)
+shot("stopwatch")
+finish(s)
+assert s.record and ROOMS[5]["name"] in g.best and ROOMS[5]["name"] not in g.half
+wait(1.5)
+shot("stopwatch_done")
+good = {"seconds": 1, "things": [[n, 0] for n in ROOMS[5]["scatter"]]}
+for bad in ({}, 5, None, good, {"seconds": 1, "things": [["ball", 0]]}, {**good, "things": [[n, 999] for n in ROOMS[5]["scatter"]]}):
+    g.half = {ROOMS[5]["name"]: bad}
+    g.play(ROOMS[5], g.menu)
+    assert len(g.scene.loose) == len(ROOMS[5]["scatter"])
+g.half = {}
+
+# ---- surprise rooms can always be played and leave no trace
+for n in range(12):
+    before = json.dumps([g.done, g.best, g.half])
+    g.surprise()
+    s = g.scene
+    assert len(s.items) >= 6
+    no_stacks(s)
+    finish(s)
+    assert s.next[0] == "Another one" and json.dumps([g.done, g.best, g.half]) == before
+s.leave()
+assert g.scene.view is None
+
+# ---- the modes take turns; at night the room is dark except around the lamp
+assert g.mode == "Stopwatch"
+g.scene.tap(menu.LEFT.center)
+assert g.mode == "Night"
+g.play(ROOMS[9], g.menu)
+s = g.scene
+ev(pygame.MOUSEMOTION, (700, 420))
+wait(.1)
+assert sum(g.screen.get_at((60, 760))[:3]) < sum(g.screen.get_at((700, 420))[:3])
+shot("night")
+for x, y in ((0, 0), (1199, 799), (-900, 300), (600, 2000)):          # each pixel darkened once, wherever the lamp is
+    white = pygame.Surface((1200, 800))
+    white.fill((255, 255, 255))
+    play.nightfall(white, x, y)
+    assert all(min(white.get_at((a, b))[:3]) >= 30 for a in range(0, 1200, 7) for b in range(0, 800, 7))
+    assert white.get_at((600, 400))[:3] == play.NIGHT
+s.leave()
+g.worlds()
+g.scene.tap(menu.LEFT.center)
+assert g.mode == "Relax"
+g.play(ROOMS[-1], g.menu)
+s = g.scene
+finish(s)
+wait(1.5)
 tap(play.AGAIN.center)
-assert len(s.loose) == len(s.items)
+assert len(s.loose) == len(s.items) > 0
 
 # ---- swiping moves the view, and it stops at the edge
 look_at(s, 1200, 800)
@@ -176,22 +282,19 @@ release(carry(s, sock, s.room.px(5, 0, 3)))
 wait(.5)
 release(carry(s, bear, s.place_for(bear)[4]))
 assert bear.slot
-g.menu()
+g.worlds()
 
 # ---- build a room by hand
-wait(.2)
-shot("menu")
-for there in (True, False, True):
-    tap(menu.JUMP.center)
-    assert g.scene.at_mine() == there
-new = next(c for c, r, own in g.scene.cards() if r is None)
-tap(new.center)
+tap(menu.RIGHT.center)
+assert g.scene.view == "mine"
+tap(g.scene.cards()[-1][0].center)
 e = g.scene
 assert isinstance(e, editor.Editor) and g.rooms == [e.data]
 
 
 def panel(name):
     """Scroll the panel to a thing and return its position on the screen."""
+    e.theme = next(n for n, w in enumerate(WORLDS) if name in w["pieces"] or any(THINGS.get(name, "?")[0] in FURNITURE[p].slots for p in w["pieces"]))
     n = e.names().index(name)
     e.scroll[e.tab] = 0
     e.scroll_panel(n * editor.CELL - 400)
@@ -202,7 +305,7 @@ tap(editor.PLAY.center)
 assert g.scene is e and e.message                 # an empty room cannot be played
 for start in range(0, len(FURNITURE), 19):        # a tap finds a free place for everything
     names = list(FURNITURE)[start:start + 19]
-    e.data["w"] = e.data["d"] = 9
+    e.data["w"] = e.data["d"] = 12
     e.changed()
     for name in names:
         tap(panel(name))
@@ -249,6 +352,9 @@ assert g.scene is e and "bathtub" in e.message    # the duck has no place
 tap(editor.REMOVE.center)                         # it is still selected
 assert [t[0] for t in e.data["things"]] == ["ball", "ball", "star block", "red book"]
 tap(editor.TABS["Room"].center)
+walls = e.data["walls"]
+tap(editor.AFTER.center)                          # another theme changes the walls and the floor
+assert e.data["walls"] != walls
 for n in range(len(editor.SETTINGS)):
     tap((n * editor.CELL + 80, 710))
 wait(.2)
@@ -278,10 +384,10 @@ saved = json.loads(json.dumps(g.rooms))
 g = Game()
 assert g.rooms == saved and "Bedroom" in g.done
 assert isinstance(g.scene, menu.Menu)
-g.scene.move(99999)
+tap(menu.RIGHT.center)
 wait(.3)
 shot("menu_own")
-mine = next(c for c, r, own in g.scene.cards() if own)
+mine = next(c for c, what, _ in g.scene.cards() if what == "own")
 delete = g.scene.buttons(mine)[1].center
 tap(delete)
 assert len(g.rooms) == 1                          # asks first

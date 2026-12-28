@@ -1,8 +1,9 @@
 """The levels, in the order they are played. Their things are scattered anew for every game."""
 import random
 
-from .items import THINGS
-from .room import STEP, Piece, Room
+from .room import FLOORS, STEP, WALLS, Piece, Room
+from .themed_furniture import FURNITURE
+from .themed_items import THINGS
 
 BUILD_AFTER = 10         # so many finished levels open the room builder
 
@@ -100,24 +101,35 @@ def _place(room, name, rnd):
             p.x, p.z, p.x1, p.z1 = p.x - gap, p.z - gap, p.x1 + gap, p.z1 + gap
             if not any(p.hits(q) for q in room.pieces):
                 return [name, round(x, 2), round(z, 2), flip]
-    raise ValueError(f"no space for {name} in {room.data['name']}")
+    return None
 
 
 def _world(world, walls, floor, *levels):
-    """Levels of one theme: (name, w, d, number of things, furniture). Always furnished the same way."""
+    """Levels of one theme: (name, w, d, number of things, furniture)."""
     for name, w, d, count, furniture in levels:
-        rnd = random.Random(name)
-        data = {"name": name, "world": world, "w": w, "d": d, "walls": walls, "floor": floor, "furniture": [], "scatter": []}
-        room = Room(data)
+        pieces = []
         for piece in furniture.split(", "):
             piece, _, times = piece.partition(" x")
-            for _ in range(int(times or 1)):
-                data["furniture"].append(_place(room, piece, rnd))
-                room.pieces = [Piece(*f) for f in data["furniture"]]
-        kinds = [kind for kind, *_ in room.slots()]
-        for kind in rnd.sample(kinds, count):
-            data["scatter"].append(rnd.choice([n for n, (k, _) in THINGS.items() if k == kind]))
-        ROOMS.append(data)
+            pieces += [piece] * int(times or 1)
+        ROOMS.append({"name": name, "world": world, "w": w, "d": d, "walls": walls, "floor": floor, "count": count, "pieces": pieces})
+
+
+def furnish(data):
+    """Set up a level when it is first needed; always in the same way. Returns the level."""
+    if "furniture" in data:
+        return data
+    rnd = random.Random(data["name"])
+    data["furniture"], data["scatter"] = [], []
+    room = Room(data)
+    for piece in data["pieces"]:
+        place = _place(room, piece, rnd)
+        if place:
+            data["furniture"].append(place)
+            room.pieces.append(Piece(*place))
+    kinds = [kind for kind, *_ in room.slots()]
+    for kind in rnd.sample(kinds, min(data["count"], len(kinds))):
+        data["scatter"].append(rnd.choice([n for n, (k, _) in THINGS.items() if k == kind]))
+    return data
 
 
 # big pieces come first, so that the small ones fill the gaps
@@ -169,3 +181,146 @@ _world("Ice world", 12, 10,
        ("Igloo village", 9, 9, 28, "igloo x2, floe x3, ice hole x2, snowman x3, mitten line x2, basket"),
        ("Winter party", 10, 9, 36, "igloo, cake, table x2, floe x3, ice hole x2, sofa, mitten line x3, snowman x3, launch pad, window"),
        ("Snow palace", 12, 10, 45, "wardrobe, throne, aquarium, igloo, bed, mitten line x3, floe x5, ice hole x3, pillar x3, snowman x4, cake"))
+
+
+def _mix(rnd, homes, decor, extras, count, w, d):
+    """Pieces with places for a few more than count things, the big ones first."""
+    pieces, places, wall = [], 0, (w + d) * .72
+
+    def add(names):
+        """The first of these that still has space at the walls."""
+        nonlocal places, wall
+        for name in names:
+            k = FURNITURE[name]
+            if "wall" not in k.layers or wall > k.w:
+                wall -= k.w + .25 if "wall" in k.layers else 0
+                places += sum(map(len, k.slots.values()))
+                pieces.append(name)
+                return True
+        return False
+    for turn in range(60):
+        if places >= count * 1.15:
+            break
+        shuffled = rnd.sample(extras, len(extras))
+        turn %= len(homes) * 2 + 1
+        add(shuffled if turn == len(homes) * 2 else homes[turn % len(homes):] + homes[:turn % len(homes)] + shuffled)
+    for i in range(1 + count // 8):
+        add(decor[i % len(decor):] + decor[:i % len(decor)])
+    return sorted(pieces, key=lambda n: ("wall" not in FURNITURE[n].layers, -FURNITURE[n].w * FURNITURE[n].d))
+
+
+SIZES = [(6, 6, 12), (7, 6, 17), (8, 7, 23), (9, 8, 29), (10, 9, 36), (12, 10, 44)]        # width, depth, things
+
+
+def _theme(world, left, right, sky, paper, floor, homes, decor, extras, names):
+    """Six levels that grow; which furniture they get follows from their names."""
+    WALLS.append((left, right, sky, paper))
+    homes, decor, extras = homes.split(", "), decor.split(", "), extras.split(", ")
+    for name, (w, d, count) in zip(names.split(", "), SIZES, strict=True):
+        ROOMS.append({"name": name, "world": world, "w": w, "d": d, "walls": len(WALLS) - 1, "floor": list(FLOORS).index(floor),
+                      "count": count, "pieces": _mix(random.Random(name), homes, decor, extras, count, w, d)})
+
+
+_theme("Farm", (252, 226, 170), (226, 130, 112), (164, 214, 240), "boards", "meadow",
+       "hen house, carrot bed", "sunflower, hay, plant", "table, basket, crate, hay",
+       "Chick house, Carrot field, Old barn, Farm kitchen, Harvest festival, Sunny farm")
+_theme("Robot factory", (190, 200, 230), (150, 164, 208), (84, 92, 140), "diamonds", "steel",
+       "charger, peg board", "console, arcade", "launch pad, desk, crate, tyre stack",
+       "Gear shop, Robot school, Battery room, Robot garage, Big assembly hall, Robot city")
+_theme("Music school", (255, 222, 190), (244, 178, 170), (150, 110, 170), "notes", "parquet",
+       "guitar wall, stage", "piano, lamp, picture", "sofa, bookcase, desk",
+       "Guitar lesson, Drum room, Band practice, Concert hall, Rock festival, Grand orchestra")
+_theme("Spring garden", (206, 236, 190), (166, 216, 170), (190, 230, 250), "flowers", "grass",
+       "flower steps, burrow, potting table", "sunflower, giant flower, plant", "table, carrot bed, basket",
+       "Tulip corner, Bunny meadow, Greenhouse, Flower market, Rose park, Bunny kingdom")
+_theme("Pizza bakery", (255, 236, 200), (240, 150, 124), (250, 214, 160), "diamonds", "tiles",
+       "pizza oven, bread basket", "plant, stool, lamp", "counter, table, fridge",
+       "Pizza corner, Bread shop, Little Italy, Pizza school, Pizza party, Giant bakery")
+_theme("Sports club", (214, 232, 255), (130, 176, 236), (156, 216, 170), "stars", "pitch",
+       "ball cage, trophy shelf", "hoop, stool, lamp", "mat, basket, sofa, podium",
+       "Locker room, Ball games, Gym hall, Training camp, Winners' hall, Olympic arena")
+_theme("Ancient Egypt", (246, 216, 150), (226, 184, 116), (250, 190, 120), "bricks", "desert",
+       "altar, tomb", "obelisk, palm, torch", "chest, dig site, pillar, barrel",
+       "Desert tomb, Cat temple, Secret chamber, Mummy hotel, Pharaoh's treasure, Great pyramid")
+_theme("Camping", (166, 210, 170), (120, 176, 150), (74, 96, 140), "leaves", "forest",
+       "tent, camp table", "campfire, autumn tree, stool", "log, basket, mat, crate",
+       "First night out, Lantern camp, Campfire songs, Scout meeting, Mountain camp, Big adventure")
+_theme("Fairy forest", (196, 226, 214), (166, 190, 226), (110, 150, 150), "flowers", "forest",
+       "moss, mushroom house", "giant flower, plant, cobweb", "log, potion shelf, bookcase, nest",
+       "Gnome home, Mushroom ring, Whispering woods, Gnome village, Fairy ball, Enchanted forest")
+_theme("Circus", (255, 232, 170), (240, 130, 120), (120, 100, 190), "stars", "red carpet",
+       "circus podium, club tub", "popcorn, lamp", "crate, stage, ball cage, sofa",
+       "Clown wagon, Seal show, Juggling school, Circus tent, Grand parade, Star circus")
+_theme("Beach", (190, 234, 246), (150, 214, 236), (90, 190, 226), "clouds", "sand",
+       "cool box, sandcastle", "parasol, palm", "clam, mat, coral, table",
+       "Beach hut, Ice pop stand, Crab cove, Sandcastle contest, Summer party, Holiday island")
+_theme("Garage", (226, 230, 240), (250, 196, 110), (130, 144, 176), "diamonds", "asphalt",
+       "car park, tyre stack", "petrol pump, console", "peg board, desk, crate, fridge",
+       "Tyre shop, Little garage, Car wash, Racing team, Car museum, Grand prix")
+_theme("Airport", (222, 238, 252), (170, 208, 244), (120, 184, 236), "clouds", "tiles",
+       "runway, luggage cart", "control tower, porthole", "sofa, table, bookcase, launch pad",
+       "Check-in, Small airfield, Baggage hall, Pilot school, Night flight, World airport")
+_theme("Christmas", (244, 214, 200), (186, 90, 96), (52, 74, 120), "flakes", "snow",
+       "christmas tree, sleigh, cookie tray", "snowman, candy cane, lamp", "sofa, mitten line, shelf",
+       "Advent, Cookie kitchen, Santa's workshop, Gift factory, Christmas Eve, North Pole")
+_theme("Pet hotel", (255, 226, 206), (190, 214, 240), (246, 200, 190), "hearts", "carpet",
+       "cat tree, dog bed", "plant, picture, lamp", "burrow, ball cage, basket, sofa",
+       "Kitten corner, Puppy school, Cat cafe, Dog park, Pet show, Animal palace")
+_theme("Art studio", (250, 246, 236), (222, 206, 240), (250, 206, 150), "sprinkles", "wood",
+       "paint shelf, gallery", "easel, stool, plant", "table, desk, sofa, flower steps, crate",
+       "Paint box, Drawing class, Artist's attic, Color lab, Modern museum, Grand gallery")
+_theme("Japan", (248, 226, 214), (230, 170, 170), (250, 200, 210), "flowers", "tatami",
+       "sushi table, shrine", "paper lamp, plant", "shelf, mat, stage",
+       "Tea room, Sushi bar, Lucky temple, Cherry blossom, Lantern night, Emperor's garden")
+_theme("Wild West", (236, 190, 130), (206, 140, 96), (250, 170, 110), "boards", "desert",
+       "hat rack, cactus box", "saloon door, barrel, hay", "chest, table, bed, counter",
+       "Cactus shop, Sheriff's office, Saloon, Gold rush, Rodeo, Wild canyon")
+_theme("Superheroes", (150, 170, 236), (236, 110, 110), (48, 52, 110), "stars", "metal",
+       "mask wall, podium", "console, arcade, lamp", "bed, trophy shelf, sofa, launch pad",
+       "Secret base, Mask room, Hero school, Rescue team, Villain's lair, Hero headquarters")
+_theme("Monster world", (186, 220, 150), (150, 126, 196), (70, 60, 100), "moons", "slabs",
+       "monster den, slime tub", "cauldron, cobweb, crystals", "bed, wardrobe, hay, bathtub",
+       "Monster nursery, Slime lab, Under the bed, Monster school, Monster disco, Monster mountain")
+_theme("Arcade", (92, 84, 156), (136, 92, 180), (34, 30, 72), "diamonds", "neon",
+       "game shelf, claw machine", "arcade, lamp", "sofa, desk, crate, podium, ball cage",
+       "Game corner, Claw machines, Pixel cafe, High score, Game night, Neon palace")
+_theme("Autumn forest", (250, 214, 150), (226, 150, 100), (246, 226, 190), "leaves", "autumn",
+       "leaf pile, acorn basket", "autumn tree, plant", "log, moss, hay, table",
+       "Hedgehog nest, Acorn store, Leaf party, Foggy morning, Harvest moon, Golden forest")
+_theme("Crystal mine", (160, 146, 176), (134, 120, 156), (52, 44, 70), "bricks", "cave",
+       "mine cart, helmet shelf", "crystals, torch", "chest, barrel, camp table, dig site",
+       "Mine entrance, Gem store, Helmet room, Deep tunnel, Ruby hall, Crystal kingdom")
+_theme("Bug world", (212, 240, 160), (170, 220, 140), (250, 236, 170), "leaves", "meadow",
+       "giant leaf, beehive", "giant flower, sunflower", "moss, flower steps, log, bed",
+       "Bee house, Ladybird picnic, Honey factory, Bug school, Garden concert, Queen bee's palace")
+_theme("Unicorn sky", (255, 216, 236), (206, 206, 252), (176, 206, 250), "clouds", "sky",
+       "cloud, star shelf", "rainbow, candy cane, lamp", "bed, sofa, cake, pillar",
+       "Little cloud, Star nursery, Rainbow bridge, Unicorn school, Dream castle, Over the rainbow")
+
+
+def _worlds():
+    out = []
+    for r in ROOMS:
+        name = r.get("world", "Home")
+        if not out or out[-1]["name"] != name:
+            out.append({"name": name, "walls": r["walls"], "floor": r["floor"], "levels": [], "pieces": []})
+        out[-1]["levels"].append(r)
+        for piece in r.get("pieces") or [f[0] for f in r["furniture"]]:
+            if piece not in out[-1]["pieces"]:
+                out[-1]["pieces"].append(piece)
+    return out
+
+
+WORLDS = _worlds()           # name, walls, floor, levels, and the furniture that is used there
+
+
+def surprise():
+    """A room nobody has seen before, from a random world."""
+    rnd = random.Random()
+    world = rnd.choice(WORLDS)
+    homes = [p for p in world["pieces"] if FURNITURE[p].slots]
+    decor = [p for p in world["pieces"] if not FURNITURE[p].slots]
+    rnd.shuffle(homes)
+    w, d, count = rnd.choice(SIZES)
+    return furnish({"name": f"Surprise {rnd.random()}", "world": world["name"], "surprise": True, "w": w, "d": d, "walls": world["walls"],
+                    "floor": world["floor"], "count": count, "pieces": _mix(rnd, homes, decor or ["plant"], homes, count, w, d)})

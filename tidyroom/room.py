@@ -6,13 +6,16 @@ A room is made from plain data, so it can be saved:
 """
 import math
 import random
+from functools import lru_cache
 
 import pygame
 
-from .art import WHITE, Pen, dark, iso, light, mix, oval, star
-from .furniture import FURNITURE, MINT, WOOD, flat, pictures, quad
-from .items import ANCHOR, THINGS, body, picture
+from .art import WHITE, Pen, dark, heart, iso, light, mix, oval, star
+from .furniture import MINT, WOOD, flat, pictures, quad
+from .items import ANCHOR, body, picture
 from .settings import BACK
+from .themed_furniture import FURNITURE
+from .themed_items import THINGS
 
 WALL_H = 2.6
 SIDE, ABOVE, BELOW = 130, 90, 90      # empty space around the room
@@ -31,7 +34,14 @@ FLOORS = {"wood": ("planks", WOOD, None), "tiles": ("checks", (255, 240, 222), (
           "sand": ("dots", (250, 222, 164), None), "grass": ("dots", (150, 208, 116), None),
           "slabs": ("plates", (148, 130, 176), (134, 116, 162)), "sweets": ("checks", (255, 246, 236), (255, 206, 222)),
           "deck": ("planks", (196, 134, 88), None), "stone": ("plates", (212, 206, 222), (194, 188, 208)),
-          "ice": ("plates", (220, 242, 254), (202, 232, 250))}
+          "ice": ("plates", (220, 242, 254), (202, 232, 250)), "meadow": ("dots", (176, 216, 124), None),
+          "steel": ("plates", (164, 170, 200), (150, 156, 188)), "parquet": ("checks", (236, 182, 124), (220, 162, 106)),
+          "pitch": ("plates", (134, 206, 122), (120, 192, 110)), "desert": ("dots", (246, 212, 148), None),
+          "forest": ("dots", (124, 182, 116), None), "snow": ("dots", (238, 246, 255), None),
+          "asphalt": ("plates", (164, 164, 188), (154, 154, 180)), "red carpet": ("dots", (222, 128, 134), None),
+          "tatami": ("plates", (222, 222, 164), (208, 210, 148)), "neon": ("checks", (104, 92, 164), (124, 106, 188)),
+          "cave": ("plates", (150, 138, 158), (138, 126, 148)), "autumn": ("dots", (232, 174, 106), None),
+          "sky": ("dots", (204, 228, 252), None)}
 STEP = .25
 
 
@@ -148,11 +158,11 @@ class Room:
         if not any(self.covers(p, *q) for p in in_front for q in looks):
             out.append((x, y, at, on))
 
-    def settle(self, name, x, y, taken):
-        """The spot nearest to (x, y) where the thing touches none of the taken rectangles, or None."""
+    def settle(self, name, x, y, taken, floor=False):
+        """The spot (floor: not on furniture) nearest to (x, y) where the thing touches none of the taken rectangles, or None."""
         b = body(name)
         for spot in sorted(self.spots(), key=lambda s: (s[0] - x) ** 2 + (s[1] - y) ** 2):
-            if b.move(spot[0], spot[1]).collidelist(taken) < 0:
+            if not (floor and spot[3]) and b.move(spot[0], spot[1]).collidelist(taken) < 0:
                 return spot
         return None
 
@@ -261,13 +271,26 @@ def pattern(kind, on, color, length, seed):
                 t = rnd.uniform(0, math.pi)
                 out.append(([(x, py), (x + 13 * math.cos(t), py + 13 * math.sin(t))],
                             rnd.choice(((255, 122, 107), (126, 200, 226), (190, 166, 240), WHITE)), 11))
+            elif kind == "hearts":
+                out.append((heart(x, py, 9 * r), light(color, .45)))
+            elif kind == "clouds":
+                out += [(oval(x + k * 11 * r, py - (k == 0) * 5 * r, 11 * r, 8 * r), light(color, .7)) for k in (-1, 0, 1)]
+            elif kind == "notes":
+                out += [(oval(x, py, 6 * r, 5 * r, -20), light(color, .6)), ([(x + 5 * r, py), (x + 5 * r, py - 20 * r), (x + 13 * r, py - 15 * r)], light(color, .6), 5)]
+            elif kind == "diamonds":
+                out.append(([(x, py - 13 * r), (x + 9 * r, py), (x, py + 13 * r), (x - 9 * r, py)], light(color, .35) if j % 2 else dark(color, .12)))
+            elif kind == "flowers":
+                out += [(oval(x + 6 * r * math.cos(t), py + 6 * r * math.sin(t), 5 * r, 5 * r), light(color, .65)) for t in (k * math.tau / 5 for k in range(5))]
+                out.append((oval(x, py, 3.5 * r, 3.5 * r), (255, 214, 92)))
             elif kind == "flakes":
                 out += [([(x - 11 * r * math.cos(t), py - 11 * r * math.sin(t)), (x + 11 * r * math.cos(t), py + 11 * r * math.sin(t))], WHITE, 4)
                         for t in (.5, 1.55, 2.6)]
     return out
 
 
-def paint_shell(p, w, d, walls, floor):
+@lru_cache(2)
+def shell_patterns(w, d, walls, floor):
+    """What is drawn on the floor, the left and the right wall. Kept, as a room is painted in many tiles."""
     left, right, _, paper = WALLS[walls]
     rnd = random.Random(4)
     ground = lambda a, b: iso(a, 0, b)
@@ -293,14 +316,20 @@ def paint_shell(p, w, d, walls, floor):
         paint.append((quad(ground, 0, 0, w, d), color))
         paint += [(flat(ground, i + .25 + (k % 2) * .5, k * .5 + .25, .05, .05), light(color, .6))
                   for i in range(w) for k in range(d * 2)]
-    p.box(0, -.16, 0, w, 0, d, color, r=10, left=dark(color, .2), right=dark(color, .4), paint=paint)
-
     on_left, on_right = (lambda z, y: iso(0, y, z)), (lambda x, y: iso(x, y, 0))
     dots = [(flat(on_left, .3 + i * .4 + (j % 2) * .2, .35 + j * .32, .035, .035), light(left, .6))
             for i in range(int(d * 2.5)) for j in range(7)] if not paper else pattern(paper, on_left, left, d, 1)
-    p.box(-.14, 0, -.14, 0, WALL_H, d, left, r=8, top=WHITE, right=left, left=light(left), paint=dots + [
-        (quad(on_left, -.2, 0, d, .15), WHITE), ([on_left(0, .15), on_left(d, .15)], dark(left), 2)])
+    dots += [(quad(on_left, -.2, 0, d, .15), WHITE), ([on_left(0, .15), on_left(d, .15)], dark(left), 2)]
     stripes = [(quad(on_right, i * .4, 0, i * .4 + .2, WALL_H), light(right, .28)) for i in range(int(w * 2.5))
                ] if not paper else pattern(paper, on_right, right, w, 2)
-    p.box(0, 0, -.14, w, WALL_H, 0, right, r=8, top=WHITE, left=right, right=dark(right), paint=stripes + [
-        (quad(on_right, 0, 0, w, .15), WHITE), ([on_right(0, .15), on_right(w, .15)], dark(right), 2)])
+    stripes += [(quad(on_right, 0, 0, w, .15), WHITE), ([on_right(0, .15), on_right(w, .15)], dark(right), 2)]
+    return paint, dots, stripes
+
+
+def paint_shell(p, w, d, walls, floor):
+    left, right, *_ = WALLS[walls]
+    color = list(FLOORS.values())[floor][1]
+    paint, dots, stripes = shell_patterns(w, d, walls, floor)
+    p.box(0, -.16, 0, w, 0, d, color, r=10, left=dark(color, .2), right=dark(color, .4), paint=paint)
+    p.box(-.14, 0, -.14, 0, WALL_H, d, left, r=8, top=WHITE, right=left, left=light(left), paint=dots)
+    p.box(0, 0, -.14, w, WALL_H, 0, right, r=8, top=WHITE, left=right, right=dark(right), paint=stripes)

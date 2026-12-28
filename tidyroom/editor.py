@@ -3,11 +3,14 @@ import pygame
 
 from . import audio
 from .art import INK, WHITE, light
-from .furniture import FURNITURE, pictures
-from .items import ANCHOR, THINGS, body, picture
+from .furniture import pictures
+from .items import ANCHOR, body, picture
 from .play import MENU
 from .room import FLOORS, MAX_SIZE, MIN_SIZE, STEP, WALLS, Piece, Room
+from .rooms import WORLDS
 from .settings import SCREEN_H, SCREEN_W
+from .themed_furniture import FURNITURE
+from .themed_items import THINGS
 from .ui import CORAL, GOLD, TAP, Camera, button, text, toast
 
 PANEL = pygame.Rect(0, 630, SCREEN_W, 170)
@@ -16,6 +19,8 @@ PLAY = pygame.Rect(1020, 40, 140, 58)
 TURN = pygame.Rect(420, 40, 150, 58)
 REMOVE = pygame.Rect(600, 40, 180, 58)
 CELL = 170
+THEME = pygame.Rect(720, 560, 360, 52)            # the world whose furniture and things are shown
+BEFORE, AFTER = pygame.Rect(650, 560, 56, 52), pygame.Rect(1094, 560, 66, 52)
 SETTINGS = ["Width -", "Width +", "Depth -", "Depth +", "Walls", "Floor", "Mess up"]
 
 
@@ -25,6 +30,7 @@ class Editor:
         self.room = Room(data)
         self.cam = Camera(self.room.size, bottom=SCREEN_H - TABS["Room"].y)
         self.tab, self.scroll = "Furniture", {"Furniture": 0, "Things": 0}
+        self.theme = next((n for n, w in enumerate(WORLDS) if w["walls"] == data["walls"]), 0)
         self.sel = None          # ("furniture" or "things", number in the data)
         self.drag = None         # what is being moved, see press()
         self.message, self.message_for = "", 0.0
@@ -56,7 +62,19 @@ class Editor:
         self.message, self.message_for = message, 3.5
 
     def names(self):
-        return list(FURNITURE if self.tab == "Furniture" else THINGS)
+        """What the panel offers: the furniture of the chosen world, or the things that belong in it."""
+        pieces = WORLDS[self.theme]["pieces"]
+        if self.tab == "Furniture":
+            return pieces
+        kinds = {kind for p in pieces for kind in FURNITURE[p].slots}
+        return [n for n, (kind, _) in THINGS.items() if kind in kinds]
+
+    def change_theme(self, step):
+        self.theme = (self.theme + step) % len(WORLDS)
+        self.scroll = {"Furniture": 0, "Things": 0}
+        if self.tab == "Room":
+            self.data["walls"], self.data["floor"] = (WORLDS[self.theme][k] for k in ("walls", "floor"))
+            self.changed()
 
     # ---- input ----
     def handle(self, e):
@@ -92,6 +110,10 @@ class Editor:
             self.turn()
         elif any(r.collidepoint(pos) for r in TABS.values()):
             self.tab = next(n for n, r in TABS.items() if r.collidepoint(pos))
+        elif BEFORE.collidepoint(pos):
+            self.change_theme(-1)
+        elif AFTER.collidepoint(pos) or THEME.collidepoint(pos):
+            self.change_theme(1)
         elif PANEL.collidepoint(pos):
             if self.tab == "Room":
                 n = pos[0] // CELL
@@ -364,6 +386,10 @@ class Editor:
         pygame.draw.rect(screen, WHITE, PANEL)
         for name, r in TABS.items():
             button(screen, r, name, GOLD if name == self.tab else WHITE, size=28)
+        button(screen, THEME, WORLDS[self.theme]["name"], light(GOLD, .5), 26)
+        for r, s in ((BEFORE, -1), (AFTER, 1)):
+            button(screen, r, "")
+            pygame.draw.polygon(screen, INK, [(r.centerx - 8 * s, r.centery - 13), (r.centerx - 8 * s, r.centery + 13), (r.centerx + 12 * s, r.centery)])
         if self.tab == "Room":
             values = [None, self.data["w"], None, self.data["d"]]
             for n, name in enumerate(SETTINGS):
